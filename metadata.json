@@ -1,0 +1,6 @@
+{
+  "name": "SidelineOS Dev Git-Build-Tools",
+  "description": "SidelineOS System-Plugin (SDK v2.0) zum Klonen, Bauen, Paketieren und Live-Reloaden von Plugins direkt aus Git-Branches (nur Entwicklung & Staging).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
