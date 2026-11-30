@@ -288,12 +288,42 @@ export function validateGitBranch(rawBranch: string): string {
   return trimmed;
 }
 
+export interface IsolatedRuntimeDirs {
+  runtimeRoot: string;
+  homeDir: string;
+  npmCacheDir: string;
+  npmLogsDir: string;
+  xdgCacheDir: string;
+  xdgConfigDir: string;
+  tmpDir: string;
+}
+
+/**
+ * Löst beschreibbare Laufzeit-Unterverzeichnisse strikt innerhalb von `workspacesRoot/.runtime` auf,
+ * damit `npm` und `git` auch bei schreibgeschütztem Host-HOME (z. B. systemd `ProtectSystem=strict`
+ * unter `/opt/sidelineos-core`) kein `EROFS` auslösen.
+ */
+export function resolveIsolatedRuntimeDirs(workspacesRoot: string): IsolatedRuntimeDirs {
+  const runtimeRoot = resolveConfinedWorkspaceDir(workspacesRoot, '.runtime');
+  return {
+    runtimeRoot,
+    homeDir: path.join(runtimeRoot, 'home'),
+    npmCacheDir: path.join(runtimeRoot, 'npm-cache'),
+    npmLogsDir: path.join(runtimeRoot, 'npm-logs'),
+    xdgCacheDir: path.join(runtimeRoot, 'xdg-cache'),
+    xdgConfigDir: path.join(runtimeRoot, 'xdg-config'),
+    tmpDir: path.join(runtimeRoot, 'tmp'),
+  };
+}
+
 /**
  * Erzeugt eine minimierte Umgebung für isolierte Kindprozesse (`git`, `npm`),
- * damit keine Core-Geheimnisse (z. B. `DATABASE_URL`, `SESSION_SECRET`) in Build-Skripte gelangen.
+ * damit keine Core-Geheimnisse (z. B. `DATABASE_URL`, `SESSION_SECRET`) in Build-Skripte gelangen
+ * und Cache-/Log-/Temp-Verzeichnisse stets im beschreibbaren Workspace-Root liegen.
  */
 export function buildIsolatedChildEnv(
-  sourceEnv: Record<string, string | undefined> = process.env
+  sourceEnv: Record<string, string | undefined> = process.env,
+  workspacesRoot?: string
 ): Record<string, string> {
   const allowedKeys = [
     'PATH',
@@ -322,6 +352,7 @@ export function buildIsolatedChildEnv(
     npm_config_fund: 'false',
     npm_config_audit: 'false',
     npm_config_update_notifier: 'false',
+    npm_config_legacy_peer_deps: 'true',
   };
 
   for (const key of allowedKeys) {
@@ -329,6 +360,18 @@ export function buildIsolatedChildEnv(
     if (typeof value === 'string' && value.length > 0) {
       env[key] = value;
     }
+  }
+
+  if (workspacesRoot) {
+    const dirs = resolveIsolatedRuntimeDirs(workspacesRoot);
+    env.HOME = dirs.homeDir;
+    env.XDG_CACHE_HOME = dirs.xdgCacheDir;
+    env.XDG_CONFIG_HOME = dirs.xdgConfigDir;
+    env.TMPDIR = dirs.tmpDir;
+    env.TEMP = dirs.tmpDir;
+    env.TMP = dirs.tmpDir;
+    env.npm_config_cache = dirs.npmCacheDir;
+    env.npm_config_logs_dir = dirs.npmLogsDir;
   }
 
   return env;

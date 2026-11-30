@@ -381,7 +381,12 @@ test('Vollständige Clone -> Build -> deterministisches .tar.gz -> Core-Install 
       }
 
       if (command === 'npm' && args[0] === 'ci') {
-        assert.deepEqual(args, ['ci', '--ignore-scripts=false']);
+        assert.deepEqual(args, [
+          'ci',
+          '--include=dev',
+          '--legacy-peer-deps',
+          '--ignore-scripts=false',
+        ]);
         return { stdout: 'added 42 packages', stderr: '' };
       }
 
@@ -513,6 +518,126 @@ test('Vollständige Clone -> Build -> deterministisches .tar.gz -> Core-Install 
     assert.equal(delRes.status, 200);
     assert.equal(delRes.body.removed, true);
     assert.equal(delRes.body.directoryRemoved, true);
+  } finally {
+    await fs.rm(tmpBase, { recursive: true, force: true });
+  }
+});
+
+test('Issue #1 Regression: Read-Only Host-HOME wird nach _dev_workspaces/.runtime umgeleitet & npm install nutzt --legacy-peer-deps', async () => {
+  const serverMod = await import(path.join(ROOT_DIR, 'dist/server.mjs'));
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'sl-dev-git-rofs-'));
+  const db = createMockDb();
+  const installedArchives = [];
+  const workspacesRoot = path.resolve(tmpBase, '_dev_workspaces');
+  const expectedRuntimeRoot = path.join(workspacesRoot, '.runtime');
+
+  try {
+    let sawNpmInstall = false;
+
+    const fakeExecRunner = async (command, args, options) => {
+      // Host-HOME (/opt/sidelineos-core) darf NICHT unverändert an Kindprozesse durchgereicht werden
+      assert.notEqual(options.env.HOME, '/opt/sidelineos-core');
+      assert.equal(options.env.HOME, path.join(expectedRuntimeRoot, 'home'));
+      assert.equal(options.env.npm_config_cache, path.join(expectedRuntimeRoot, 'npm-cache'));
+      assert.equal(options.env.npm_config_logs_dir, path.join(expectedRuntimeRoot, 'npm-logs'));
+      assert.equal(options.env.XDG_CACHE_HOME, path.join(expectedRuntimeRoot, 'xdg-cache'));
+      assert.equal(options.env.TMPDIR, path.join(expectedRuntimeRoot, 'tmp'));
+      assert.equal(options.env.npm_config_legacy_peer_deps, 'true');
+
+      // Sicherstellen, dass alle umgeleiteten Verzeichnisse tatsächlich angelegt wurden
+      for (const dirPath of [
+        options.env.HOME,
+        options.env.npm_config_cache,
+        options.env.npm_config_logs_dir,
+        options.env.TMPDIR,
+      ]) {
+        const stat = await fs.stat(dirPath);
+        assert.equal(stat.isDirectory(), true);
+      }
+
+      if (command === 'git' && args[0] === 'clone') {
+        const targetDir = args[args.length - 1];
+        await fs.mkdir(targetDir, { recursive: true });
+        await fs.writeFile(
+          path.join(targetDir, 'plugin.json'),
+          JSON.stringify({
+            id: 'org-admin',
+            name: 'Org Admin',
+            kurzbeschreibung: 'Vereins- und Teamverwaltung',
+            version: '1.0.0',
+            sdkVersion: '2.0',
+            minCoreVersion: '0.2.0',
+            icon: 'users',
+            permissions: ['db:plugin-schema', 'ui:system-panel', 'core:org-manage'],
+            navigation: { surface: 'system', scopes: ['global'] },
+          }),
+          'utf8'
+        );
+        // Bewusst KEINE package-lock.json (wie bei SidelineOS-org-admin)
+        return { stdout: '', stderr: 'Cloning into staging...' };
+      }
+
+      if (command === 'git' && args[0] === 'rev-parse') {
+        return { stdout: '0cdc36e3a07fc024a6c3dbb26f199a7e4a9e4d66\n', stderr: '' };
+      }
+
+      if (command === 'git' && args[0] === 'log') {
+        return { stdout: 'feat: initialize SidelineOS admin plugin project\n', stderr: '' };
+      }
+
+      if (command === 'npm' && args[0] === 'install') {
+        sawNpmInstall = true;
+        assert.deepEqual(args, [
+          'install',
+          '--include=dev',
+          '--legacy-peer-deps',
+          '--no-audit',
+          '--no-fund',
+          '--ignore-scripts=false',
+        ]);
+        return { stdout: 'added 210 packages', stderr: '' };
+      }
+
+      if (command === 'npm' && args[0] === 'run' && args[1] === 'build') {
+        await fs.mkdir(path.join(options.cwd, 'dist'), { recursive: true });
+        await fs.writeFile(path.join(options.cwd, 'dist/client.js'), 'export default {};', 'utf8');
+        await fs.writeFile(path.join(options.cwd, 'dist/server.js'), 'export const backendPlugin = {};', 'utf8');
+        return { stdout: 'Build OK', stderr: '' };
+      }
+
+      throw new Error(`Unerwarteter Befehl: ${command} ${args.join(' ')}`);
+    };
+
+    const plugin = serverMod.createDevGitToolsBackendPlugin({
+      env: {
+        ALLOW_DEV_PLUGINS: 'true',
+        PLUGIN_INSTALL_DIR: tmpBase,
+        HOME: '/opt/sidelineos-core',
+      },
+      execRunner: fakeExecRunner,
+    });
+
+    const ctx = createTestContext({ db, installedArchives });
+    const res = await plugin.handleRequest(
+      {
+        method: 'POST',
+        path: '/workspaces/clone',
+        scope: 'system',
+        params: {},
+        query: {},
+        body: {
+          repoUrl: 'https://github.com/moritztw/SidelineOS-org-admin',
+          branch: 'main',
+          autoEnable: true,
+        },
+      },
+      ctx
+    );
+
+    assert.equal(res.status, 201);
+    assert.equal(sawNpmInstall, true);
+    assert.equal(res.body.workspace.pluginId, 'org-admin');
+    assert.equal(installedArchives.length, 1);
   } finally {
     await fs.rm(tmpBase, { recursive: true, force: true });
   }

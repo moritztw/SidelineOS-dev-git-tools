@@ -16,6 +16,7 @@ import {
   isAllowDevPluginsEnabled,
   parseAllowedGitHosts,
   resolveConfinedWorkspaceDir,
+  resolveIsolatedRuntimeDirs,
   resolveWorkspacesRoot,
   validateGitBranch,
   validateGitRepoUrl,
@@ -313,6 +314,18 @@ async function fileExists(targetPath: string): Promise<boolean> {
   }
 }
 
+async function ensureIsolatedRuntimeDirs(workspacesRoot: string): Promise<void> {
+  const dirs = resolveIsolatedRuntimeDirs(workspacesRoot);
+  await Promise.all([
+    fs.mkdir(dirs.homeDir, { recursive: true }),
+    fs.mkdir(dirs.npmCacheDir, { recursive: true }),
+    fs.mkdir(dirs.npmLogsDir, { recursive: true }),
+    fs.mkdir(dirs.xdgCacheDir, { recursive: true }),
+    fs.mkdir(dirs.xdgConfigDir, { recursive: true }),
+    fs.mkdir(dirs.tmpDir, { recursive: true }),
+  ]);
+}
+
 async function runNpmInstallAndBuild(
   runner: ExecFileRunner,
   log: BuildLogBuffer,
@@ -321,8 +334,15 @@ async function runNpmInstallAndBuild(
 ): Promise<void> {
   const hasLockfile = await fileExists(path.join(workspaceDir, 'package-lock.json'));
   const installArgs = hasLockfile
-    ? ['ci', '--ignore-scripts=false']
-    : ['install', '--include=dev', '--no-audit', '--no-fund', '--ignore-scripts=false'];
+    ? ['ci', '--include=dev', '--legacy-peer-deps', '--ignore-scripts=false']
+    : [
+        'install',
+        '--include=dev',
+        '--legacy-peer-deps',
+        '--no-audit',
+        '--no-fund',
+        '--ignore-scripts=false',
+      ];
 
   await runStepCommand(
     runner,
@@ -362,11 +382,12 @@ export async function cloneBuildAndInstallPlugin(
 
   const repoUrl = validateGitRepoUrl(input.repoUrl, gate.allowedHosts);
   const branch = validateGitBranch(input.branch || 'main');
-  const childEnv = buildIsolatedChildEnv(env);
+  const childEnv = buildIsolatedChildEnv(env, gate.workspacesRoot);
   const startedAt = Date.now();
   const log = new BuildLogBuffer();
 
   await fs.mkdir(gate.workspacesRoot, { recursive: true });
+  await ensureIsolatedRuntimeDirs(gate.workspacesRoot);
   const stagingName = `.staging-${crypto.randomUUID()}`;
   const stagingDir = resolveConfinedWorkspaceDir(gate.workspacesRoot, stagingName);
   let lockedPluginId: string | null = null;
@@ -591,7 +612,7 @@ export async function pullAndRebuildWorkspace(
   const targetBranch = input.branch ? validateGitBranch(input.branch) : validateGitBranch(existing.branch);
   const repoUrl = validateGitRepoUrl(existing.repoUrl, gate.allowedHosts);
   const workspaceDir = resolveConfinedWorkspaceDir(gate.workspacesRoot, pluginId);
-  const childEnv = buildIsolatedChildEnv(env);
+  const childEnv = buildIsolatedChildEnv(env, gate.workspacesRoot);
   const startedAt = Date.now();
   const log = new BuildLogBuffer();
 
@@ -602,6 +623,7 @@ export async function pullAndRebuildWorkspace(
 
   try {
     await fs.mkdir(gate.workspacesRoot, { recursive: true });
+    await ensureIsolatedRuntimeDirs(gate.workspacesRoot);
     let dirExists = false;
     try {
       dirExists = (await fs.stat(workspaceDir)).isDirectory();
