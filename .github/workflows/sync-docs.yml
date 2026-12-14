@@ -27,7 +27,7 @@ env:
 
 jobs:
   sync:
-    name: Sync docs (${{ env.DOC_SLUG }})
+    name: Sync docs (dev-git-tools)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source repository
