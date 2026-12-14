@@ -167,8 +167,7 @@ export function PreviewApp() {
             key={`${refreshTick}-${allowDevPlugins}-${hasDevGitCapability}-${hasCorePluginsCapability}`}
             panelId="dev-git"
             target="system"
-            club={null}
-            team={null}
+            space={null}
             user={PREVIEW_USER}
             locale={locale}
             apiFetch={runtime.apiFetch}

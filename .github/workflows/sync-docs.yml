@@ -1,0 +1,91 @@
+name: Sync Docs to SidelineOS
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'docs/**'
+      - 'README.md'
+      - 'plugin.json'
+      - 'package.json'
+      - '.github/workflows/sync-docs.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-docs-dev-git-tools
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOC_SLUG: dev-git-tools
+  TARGET_REPO: moritztw/SidelineOS
+  TARGET_BRANCH: main
+
+jobs:
+  sync:
+    name: Sync docs (${{ env.DOC_SLUG }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          path: source
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Stage documentation and generate meta.json
+        run: |
+          mkdir -p staging/docs
+          cp source/README.md staging/README.md
+          rsync -a --exclude='handshakes/' source/docs/ staging/docs/
+
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("source/plugin.json", "utf8"));
+            const meta = {
+              slug: process.env.DOC_SLUG,
+              pluginId: manifest.id,
+              name: manifest.name,
+              description: manifest.kurzbeschreibung,
+              version: manifest.version,
+              sdkVersion: manifest.sdkVersion,
+              catalogCategory: manifest.catalogCategory,
+              navigationSection: manifest.navigation?.section ?? null,
+              repository: process.env.GITHUB_REPOSITORY,
+              syncedAt: new Date().toISOString(),
+            };
+            fs.writeFileSync("staging/meta.json", JSON.stringify(meta, null, 2) + "\n", "utf8");
+          '
+
+      - name: Checkout target docs repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TARGET_REPO }}
+          ref: ${{ env.TARGET_BRANCH }}
+          token: ${{ secrets.DOCS_SYNC_TOKEN }}
+          path: target
+
+      - name: Mirror staged docs with rsync --delete
+        run: |
+          mkdir -p "target/content/${DOC_SLUG}"
+          rsync -a --delete staging/ "target/content/${DOC_SLUG}/"
+
+      - name: Commit and push if changed
+        working-directory: target
+        run: |
+          git config user.name "sidelineos-docs-bot"
+          git config user.email "docs-bot@sidelineos.local"
+          git add -A "content/${DOC_SLUG}"
+          if git diff --staged --quiet; then
+            echo "No documentation changes to sync."
+            exit 0
+          fi
+          git commit -m "docs(${DOC_SLUG}): sync from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}"
+          git push origin "${TARGET_BRANCH}"

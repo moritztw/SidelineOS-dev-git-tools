@@ -4,14 +4,33 @@ declare module '*.sql' {
 }
 
 declare module '@sidelineos/plugin-sdk' {
-  import type { ComponentType } from 'react';
+  import type { ComponentType, ReactNode } from 'react';
 
   export type UnterstuetzteSprache = 'de' | 'en';
   export type PluginId = string;
-  export type ScopeTyp = 'club' | 'team';
-  export type ClubRolle = 'CLUB_ADMIN' | 'CLUB_MEMBER';
-  export type TeamRolle = 'TEAM_ADMIN' | 'COACH' | 'PLAYER' | 'VIEWER';
-  export type TeamStatus = 'ACTIVE' | 'ARCHIVED';
+  export type ScopeTyp = 'user' | 'space';
+  export type SpaceDepth = 0 | 1 | 2 | 3;
+  export type SpaceKind =
+    | 'club'
+    | 'department'
+    | 'team'
+    | 'unit'
+    | 'event'
+    | 'group'
+    | 'project';
+  export type SpaceRolle = 'SPACE_ADMIN' | 'STAFF' | 'MEMBER' | 'GUEST';
+  export type SpaceStatus = 'ACTIVE' | 'ARCHIVED' | 'LOCKED';
+  export type SpaceVisibility = 'private' | 'org' | 'public';
+  export type SpaceJoinPolicy = 'invite_only' | 'approval' | 'open';
+  export type SpaceMemberListVisibility = 'members' | 'admins_only';
+  export type SpaceStorageMode = 'own' | 'inherit_parent';
+
+  export type PrincipalRef =
+    | `user:${string}`
+    | `space:${string}`
+    | `space-role:${string}:${SpaceRolle}`;
+
+  export type GrantPermission = 'read' | 'comment' | 'write';
 
   export interface BenutzerKonto {
     uuid: string;
@@ -20,29 +39,92 @@ declare module '@sidelineos/plugin-sdk' {
     email: string;
     istSysadmin: boolean;
     preferredLocale: UnterstuetzteSprache;
+    actorUri?: string | null;
+    homeInstance?: string | null;
     metadata: Record<string, unknown>;
     erstelltAm: string;
   }
 
-  export interface ClubKontext {
+  export interface SpaceKontext {
     id: string;
+    parentSpaceId: string | null;
+    rootSpaceId: string;
+    depth: SpaceDepth;
     slug: string;
     name: string;
-    metadata?: Record<string, unknown>;
+    kind: SpaceKind;
+    description: string;
+    accentColor: string;
+    visibility: SpaceVisibility;
+    joinPolicy: SpaceJoinPolicy;
+    memberListVisibility: SpaceMemberListVisibility;
+    status: SpaceStatus;
+    lockOwnerNode?: string | null;
+    lockExpiresAt?: string | null;
+    inheritParentAdmins: boolean;
+    storageMode: SpaceStorageMode;
+    storageNodeId: string;
+    storageQuotaBytes: number | null;
+    storageUsedBytes: number;
+    storageSoftLimitPercent: number;
+    actorUri?: string | null;
+    homeInstance?: string | null;
+    metadata: Record<string, unknown>;
+    createdAt: string;
   }
 
-  export interface TeamKontext {
+  export interface SpaceBreadcrumbEintrag {
     id: string;
-    clubId: string;
+    name: string;
+    slug: string;
+    kind: SpaceKind;
+    depth: SpaceDepth;
+  }
+
+  export interface SpaceLockInfo {
+    ownerNode: string;
+    expiresAt: string | null;
+  }
+
+  export interface MemberSpaceSummary {
+    spaceId: string;
+    parentSpaceId: string | null;
+    rootSpaceId: string;
+    depth: SpaceDepth;
     slug: string;
     name: string;
-    status: TeamStatus;
-    akzentFarbe?: string;
-    metadata?: Record<string, unknown>;
+    kind: SpaceKind;
+    accentColor: string;
+    status: SpaceStatus;
+    effectiveRole: SpaceRolle;
+    tags: string[];
   }
 
-  export const SIDELINE_SDK_VERSION: '2.0';
-  export type PluginSdkVersion = '2.0';
+  export interface ActiveScope {
+    type: ScopeTyp;
+    spaceId?: string;
+  }
+
+  export const SIDELINE_SDK_VERSION: '3.0';
+  export type PluginSdkVersion = '3.0';
+
+  export type PluginCatalogCategory =
+    | 'core'
+    | 'dev'
+    | 'tactics'
+    | 'creation'
+    | 'organisation'
+    | 'community'
+    | 'data';
+
+  export type PluginNavigationSection =
+    | 'overview'
+    | 'organisation'
+    | 'tactics'
+    | 'creation'
+    | 'members'
+    | 'community'
+    | 'tools';
 
   export type PluginIconName =
     | 'film'
@@ -55,41 +137,56 @@ declare module '@sidelineos/plugin-sdk' {
     | 'mail'
     | 'store'
     | 'git-branch'
-    | 'shield';
+    | 'shield'
+    | 'calendar'
+    | 'bar-chart-3'
+    | 'activity'
+    | 'share-2'
+    | 'clock'
+    | 'file-text'
+    | 'globe';
 
   export type StandardPluginPermission =
     | 'db:plugin-schema'
-    | 'storage:team-rw'
-    | 'storage:club-rw'
+    | 'storage:user-rw'
+    | 'storage:space-rw'
     | 'notifications:send'
     | 'notifications:channel'
     | 'share:public-links'
+    | 'grants:manage'
+    | 'metrics:emit'
     | 'theme:presets'
+    | 'ui:home-widget'
+    | 'ui:profile-tab'
+    | 'ui:entity-slot'
     | 'ui:account-panel'
-    | 'ui:club-panel'
+    | 'ui:space-panel'
     | 'ui:system-panel';
 
   export type PrivilegiertePluginPermission =
     | 'storage:provider'
+    | 'storage:driver'
     | 'core:org-manage'
     | 'core:users-manage'
     | 'core:plugins-manage'
     | 'core:storage-quota-manage'
     | 'core:storage-nodes-manage'
+    | 'core:analytics-read'
+    | 'core:space-lock'
+    | 'public:routes'
     | 'dev:git-install';
 
   export type PluginPermission = StandardPluginPermission | PrivilegiertePluginPermission;
 
   export type PluginSurfaceTyp = 'app' | 'headless' | 'system';
-  export type PluginScopeEbene = 'club' | 'team' | 'global';
-  export type SettingsPanelZiel = 'account' | 'club' | 'system';
+  export type PluginScopeEbene = 'user' | 'space' | 'global';
+  export type SettingsPanelZiel = 'account' | 'space' | 'system';
 
   export interface PluginSidebarItem {
     id: string;
     label: string;
     routeSegment: string;
-    requiredClubRoles?: ClubRolle[];
-    requiredTeamRoles?: TeamRolle[];
+    requiredRoles?: SpaceRolle[];
     badgeKey?: string;
   }
 
@@ -105,15 +202,31 @@ declare module '@sidelineos/plugin-sdk' {
     group: string;
     label: string;
     routeSegment: string;
-    requiredClubRoles?: ClubRolle[];
-    requiredTeamRoles?: TeamRolle[];
+    requiredRoles?: SpaceRolle[];
+  }
+
+  export interface PluginEntitySlotDef {
+    id: string;
+    targetEntityType: string;
+    label: string;
+    labelEn?: string;
+    order?: number;
+    placement?: 'tab' | 'card';
+  }
+
+  export interface PluginGuestRouteDef {
+    enabled: boolean;
+    label?: string;
   }
 
   export interface PluginNavigationManifest {
     surface: PluginSurfaceTyp;
     scopes: PluginScopeEbene[];
+    section?: PluginNavigationSection;
+    order?: number;
     sidebarGroups?: PluginSidebarGroup[];
     settingsPanels?: PluginSettingsPanelDef[];
+    defaultSidebarCollapsed?: boolean;
   }
 
   export interface PluginThemePreset {
@@ -130,6 +243,7 @@ declare module '@sidelineos/plugin-sdk' {
     version: string;
     sdkVersion: PluginSdkVersion;
     minCoreVersion: string;
+    catalogCategory: PluginCatalogCategory;
     icon: PluginIconName;
     permissions: PluginPermission[];
     navigation: PluginNavigationManifest;
@@ -137,13 +251,17 @@ declare module '@sidelineos/plugin-sdk' {
     repositoryUrl?: string;
     author?: string;
     themes?: PluginThemePreset[];
+    entitySlots?: PluginEntitySlotDef[];
+    guestRoute?: PluginGuestRouteDef;
   }
 
   export interface InstalledPluginEntry {
     pluginId: PluginId;
     version: string;
+    previousVersion?: string | null;
     enabledGlobally: boolean;
     approvedCapabilities: PrivilegiertePluginPermission[];
+    pendingCapabilities?: PrivilegiertePluginPermission[];
     manifest: PluginManifest;
     lastError?: string | null;
   }
@@ -172,18 +290,26 @@ declare module '@sidelineos/plugin-sdk' {
 
   export interface PluginLaufzeitKontext {
     pluginId: PluginId;
-    club: ClubKontext | null;
-    team: TeamKontext | null;
+    activeScope: ActiveScope;
+    space: SpaceKontext | null;
+    spaceBreadcrumbs: SpaceBreadcrumbEintrag[];
+    effectiveRole: SpaceRolle | null;
     isReadOnly: boolean;
-    clubRolle: ClubRolle | null;
-    effektiveTeamRolle: TeamRolle | null;
+    lockInfo: SpaceLockInfo | null;
     user: BenutzerKonto;
-    userGroups: string[];
+    userTags: string[];
+    memberSpaces: readonly MemberSpaceSummary[];
     activeView: string;
     navigateToView: (routeSegment: string) => void;
     locale: UnterstuetzteSprache;
     apiBaseUrl: string;
     apiFetch: (subPfad: string, init?: RequestInit) => Promise<Response>;
+    renderEntitySlots?: (params: {
+      entityType: string;
+      entityUri: string;
+      entityMeta?: Record<string, unknown>;
+      placement?: 'tab' | 'card';
+    }) => ReactNode;
   }
 
   export interface PluginAnsichtProps {
@@ -193,8 +319,7 @@ declare module '@sidelineos/plugin-sdk' {
   export interface PluginSettingsPanelProps {
     panelId: string;
     target: SettingsPanelZiel;
-    club: ClubKontext | null;
-    team: TeamKontext | null;
+    space: SpaceKontext | null;
     user: BenutzerKonto;
     locale: UnterstuetzteSprache;
     apiFetch: (subPfad: string, init?: RequestInit) => Promise<Response>;
@@ -224,7 +349,7 @@ declare module '@sidelineos/plugin-sdk' {
   export interface PluginBackendAnfrage {
     method: string;
     path: string;
-    scope: 'team' | 'club' | 'system';
+    scope: 'user' | 'space' | 'system';
     params: Record<string, string>;
     query: Record<string, unknown>;
     body: unknown;
@@ -242,19 +367,21 @@ declare module '@sidelineos/plugin-sdk' {
     coreAdmin?: PluginCoreAdminScope;
     user: BenutzerKonto;
     locale: UnterstuetzteSprache;
-    club: ClubKontext | null;
-    team: TeamKontext | null;
+    activeScope: ActiveScope;
+    space: SpaceKontext | null;
+    spaceBreadcrumbs: SpaceBreadcrumbEintrag[];
+    effectiveRole: SpaceRolle | null;
     isReadOnly: boolean;
-    clubRolle: ClubRolle | null;
-    effektiveTeamRolle: TeamRolle | null;
-    userGroups: string[];
+    lockInfo: SpaceLockInfo | null;
+    userTags: string[];
+    memberSpaces: readonly MemberSpaceSummary[];
     hasPermission(permission: PluginPermission): boolean;
     hasApprovedCapability(capability: PrivilegiertePluginPermission): boolean;
   }
 
   export interface SidelineBackendPlugin {
     manifest: PluginManifest;
-    migrations?: PluginSqlMigration[];
+    migrations?: readonly PluginSqlMigration[];
     handleRequest?: (
       req: PluginBackendAnfrage,
       ctx: PluginBackendKontext

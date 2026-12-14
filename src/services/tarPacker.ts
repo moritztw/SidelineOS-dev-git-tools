@@ -18,8 +18,37 @@ export interface PackedArchiveResult {
   manifest: PluginManifest;
 }
 
+const VALID_CATALOG_CATEGORIES = new Set([
+  'core',
+  'dev',
+  'tactics',
+  'creation',
+  'organisation',
+  'community',
+  'data',
+]);
+
+const VALID_NAVIGATION_SECTIONS = new Set([
+  'overview',
+  'organisation',
+  'tactics',
+  'creation',
+  'members',
+  'community',
+  'tools',
+]);
+
+const VALID_SURFACES = new Set(['app', 'headless', 'system']);
+const VALID_SCOPES_V3 = new Set(['user', 'space', 'global']);
+const VALID_SETTINGS_TARGETS_V3 = new Set(['account', 'space', 'system']);
+const LEGACY_V2_PERMISSIONS: Record<string, string> = {
+  'storage:team-rw': 'storage:space-rw',
+  'storage:club-rw': 'storage:space-rw',
+  'ui:club-panel': 'ui:space-panel',
+};
+
 /**
- * Validiert ein gelesenes `plugin.json` gegen die SDK-v2.0-Anforderungen von SidelineOS-Core.
+ * Validiert ein gelesenes `plugin.json` strikt gegen die SDK-v3.0-Anforderungen von SidelineOS-Core v0.3.0.
  */
 export function validateBuiltPluginManifest(raw: unknown): PluginManifest {
   if (!raw || typeof raw !== 'object') {
@@ -41,10 +70,17 @@ export function validateBuiltPluginManifest(raw: unknown): PluginManifest {
     });
   }
 
-  if (m.sdkVersion !== '2.0') {
+  if (m.sdkVersion !== '3.0') {
     throw new DevGitError(
-      `Inkompatible SDK-Version "${String(m.sdkVersion ?? '')}". SidelineOS-Core v0.2.0 erfordert sdkVersion "2.0".`,
+      `Inkompatible SDK-Version "${String(m.sdkVersion ?? '')}". SidelineOS-Core v0.3.0 erfordert sdkVersion "3.0".`,
       { status: 422, code: 'INCOMPATIBLE_SDK', step: 'manifest-validate' }
+    );
+  }
+
+  if (!m.catalogCategory || !VALID_CATALOG_CATEGORIES.has(String(m.catalogCategory))) {
+    throw new DevGitError(
+      `Manifest benötigt ein gültiges "catalogCategory" (${Array.from(VALID_CATALOG_CATEGORIES).join(' | ')}).`,
+      { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
     );
   }
 
@@ -56,15 +92,49 @@ export function validateBuiltPluginManifest(raw: unknown): PluginManifest {
     });
   }
 
+  for (const perm of m.permissions) {
+    const key = String(perm);
+    if (key in LEGACY_V2_PERMISSIONS) {
+      throw new DevGitError(
+        `Veraltete SDK-v2.0-Permission "${key}" im Manifest gefunden. Bitte auf "${LEGACY_V2_PERMISSIONS[key]}" (SDK v3.0) umstellen.`,
+        { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
+      );
+    }
+  }
+
   const nav = m.navigation;
   if (
     !nav ||
-    !['app', 'headless', 'system'].includes(String(nav.surface)) ||
+    !VALID_SURFACES.has(String(nav.surface)) ||
     !Array.isArray(nav.scopes) ||
     nav.scopes.length === 0
   ) {
     throw new DevGitError(
-      'Manifest benötigt "navigation" mit gültigem "surface" (app|headless|system) und "scopes".',
+      'Manifest benötigt "navigation" mit gültigem "surface" (app|headless|system) und "scopes" (user|space|global).',
+      { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
+    );
+  }
+
+  for (const scope of nav.scopes) {
+    const scopeVal = String(scope);
+    if (!VALID_SCOPES_V3.has(scopeVal)) {
+      throw new DevGitError(
+        `Ungültiger Scope "${scopeVal}" in navigation.scopes. SDK v3.0 erlaubt ausschließlich user | space | global.`,
+        { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
+      );
+    }
+  }
+
+  if (nav.surface === 'app') {
+    if (!nav.section || !VALID_NAVIGATION_SECTIONS.has(String(nav.section))) {
+      throw new DevGitError(
+        `App-Plugins (surface: "app") benötigen eine gültige navigation.section (${Array.from(VALID_NAVIGATION_SECTIONS).join(' | ')}).`,
+        { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
+      );
+    }
+  } else if (nav.section !== undefined && !VALID_NAVIGATION_SECTIONS.has(String(nav.section))) {
+    throw new DevGitError(
+      `Ungültige navigation.section "${String(nav.section)}". Erlaubt: ${Array.from(VALID_NAVIGATION_SECTIONS).join(' | ')}.`,
       { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
     );
   }
@@ -74,6 +144,17 @@ export function validateBuiltPluginManifest(raw: unknown): PluginManifest {
       'Navigations-Vertrag verletzt: Maximal 3 Sidebar-Gruppen pro Plugin erlaubt.',
       { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
     );
+  }
+
+  if (Array.isArray(nav.settingsPanels)) {
+    for (const panel of nav.settingsPanels) {
+      if (!VALID_SETTINGS_TARGETS_V3.has(String(panel.target))) {
+        throw new DevGitError(
+          `Ungültiges Settings-Panel-Ziel "${String(panel.target)}". SDK v3.0 erlaubt ausschließlich account | space | system.`,
+          { status: 422, code: 'INVALID_MANIFEST', step: 'manifest-validate' }
+        );
+      }
+    }
   }
 
   return m as PluginManifest;

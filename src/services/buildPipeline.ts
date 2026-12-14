@@ -231,7 +231,7 @@ async function readManifestFromDir(
   dir: string,
   log: BuildLogBuffer
 ): Promise<PluginManifest> {
-  log.heading('manifest-validate', 'Prüfe plugin.json (SDK v2.0)');
+  log.heading('manifest-validate', 'Prüfe plugin.json (SDK v3.0)');
   const manifestPath = path.join(dir, 'plugin.json');
   let rawText: string;
   try {
@@ -259,15 +259,16 @@ async function readManifestFromDir(
     const manifest = validateBuiltPluginManifest(parsed);
     log.heading(
       'manifest-validate',
-      `Manifest gültig: ${manifest.id}@${manifest.version} (SDK ${manifest.sdkVersion})`
+      `Manifest gültig: ${manifest.id}@${manifest.version} (SDK ${manifest.sdkVersion}, Kategorie: ${manifest.catalogCategory})`
     );
     return manifest;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    const code = err instanceof DevGitError ? err.code : 'INVALID_MANIFEST';
     log.heading('manifest-validate', `FEHLER: ${msg}`);
     throw new DevGitError(msg, {
       status: 422,
-      code: 'INVALID_MANIFEST',
+      code,
       step: 'manifest-validate',
       buildLog: log.toString(),
     });

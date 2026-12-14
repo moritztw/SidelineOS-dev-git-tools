@@ -136,12 +136,14 @@ function createTestContext({
       erstelltAm: new Date().toISOString(),
     },
     locale: 'de',
-    club: null,
-    team: null,
+    activeScope: { type: 'user' },
+    space: null,
+    spaceBreadcrumbs: [],
+    effectiveRole: null,
     isReadOnly: false,
-    clubRolle: null,
-    effektiveTeamRolle: null,
-    userGroups: [],
+    lockInfo: null,
+    userTags: [],
+    memberSpaces: [],
     hasPermission: () => true,
     hasApprovedCapability: (cap) => approvedSet.has(cap),
     coreAdmin: approvedSet.has('core:plugins-manage')
@@ -189,13 +191,15 @@ function createTestContext({
   };
 }
 
-test('plugin.json entspricht exakt dem Blueprint für SidelineOS-dev-git-tools', async () => {
+test('plugin.json entspricht dem SDK-v3.0-Vertrag für SidelineOS-dev-git-tools', async () => {
   const raw = await fs.readFile(path.join(ROOT_DIR, 'plugin.json'), 'utf8');
   const manifest = JSON.parse(raw);
 
   assert.equal(manifest.id, 'dev-git-tools');
-  assert.equal(manifest.sdkVersion, '2.0');
-  assert.equal(manifest.minCoreVersion, '0.2.0');
+  assert.equal(manifest.version, '0.3.0');
+  assert.equal(manifest.sdkVersion, '3.0');
+  assert.equal(manifest.minCoreVersion, '0.3.0');
+  assert.equal(manifest.catalogCategory, 'dev');
   assert.equal(manifest.icon, 'git-branch');
   assert.deepEqual(manifest.permissions, [
     'db:plugin-schema',
@@ -206,6 +210,7 @@ test('plugin.json entspricht exakt dem Blueprint für SidelineOS-dev-git-tools',
   assert.equal(manifest.navigation.surface, 'system');
   assert.deepEqual(manifest.navigation.scopes, ['global']);
   assert.equal(manifest.navigation.settingsPanels[0].id, 'dev-git');
+  assert.equal(manifest.navigation.settingsPanels[0].target, 'system');
   assert.equal(manifest.navigation.settingsPanels[0].routeSegment, 'dev-tools');
 });
 
@@ -343,11 +348,12 @@ test('Vollständige Clone -> Build -> deterministisches .tar.gz -> Core-Install 
             name: 'Demo Playbook',
             kurzbeschreibung: 'Test-Plugin',
             version: '0.3.1',
-            sdkVersion: '2.0',
-            minCoreVersion: '0.2.0',
+            sdkVersion: '3.0',
+            minCoreVersion: '0.3.0',
+            catalogCategory: 'creation',
             icon: 'book-open',
-            permissions: ['db:plugin-schema'],
-            navigation: { surface: 'app', scopes: ['team'] },
+            permissions: ['db:plugin-schema', 'storage:space-rw'],
+            navigation: { surface: 'app', scopes: ['space'], section: 'creation' },
           }),
           'utf8'
         );
@@ -377,7 +383,7 @@ test('Vollständige Clone -> Build -> deterministisches .tar.gz -> Core-Install 
       }
 
       if (command === 'git' && args[0] === 'log') {
-        return { stdout: 'feat: initial sdk v2 build\n', stderr: '' };
+        return { stdout: 'feat: initial sdk v3 build\n', stderr: '' };
       }
 
       if (command === 'npm' && args[0] === 'ci') {
@@ -563,10 +569,11 @@ test('Issue #1 Regression: Read-Only Host-HOME wird nach _dev_workspaces/.runtim
           JSON.stringify({
             id: 'org-admin',
             name: 'Org Admin',
-            kurzbeschreibung: 'Vereins- und Teamverwaltung',
+            kurzbeschreibung: 'Space- und Organisationsverwaltung',
             version: '1.0.0',
-            sdkVersion: '2.0',
-            minCoreVersion: '0.2.0',
+            sdkVersion: '3.0',
+            minCoreVersion: '0.3.0',
+            catalogCategory: 'core',
             icon: 'users',
             permissions: ['db:plugin-schema', 'ui:system-panel', 'core:org-manage'],
             navigation: { surface: 'system', scopes: ['global'] },
@@ -642,3 +649,157 @@ test('Issue #1 Regression: Read-Only Host-HOME wird nach _dev_workspaces/.runtim
     await fs.rm(tmpBase, { recursive: true, force: true });
   }
 });
+
+test('Strikte SDK-v3.0-Validierung lehnt veraltete oder unvollständige geklonte Manifeste vor dem Build ab', async () => {
+  const serverMod = await import(path.join(ROOT_DIR, 'dist/server.mjs'));
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'sl-dev-git-v3val-'));
+
+  const baseValidManifest = {
+    id: 'strict-check',
+    name: 'Strict Check',
+    kurzbeschreibung: 'Validierungstest',
+    version: '0.3.0',
+    sdkVersion: '3.0',
+    minCoreVersion: '0.3.0',
+    catalogCategory: 'tools',
+    icon: 'puzzle',
+    permissions: ['db:plugin-schema'],
+    navigation: {
+      surface: 'app',
+      scopes: ['space'],
+      section: 'tools',
+    },
+  };
+
+  const invalidCases = [
+    {
+      label: 'sdkVersion 2.0',
+      manifest: { ...baseValidManifest, sdkVersion: '2.0', catalogCategory: 'dev' },
+      expectedCode: 'INCOMPATIBLE_SDK',
+      expectedPattern: /sdkVersion "3\.0"/,
+    },
+    {
+      label: 'ungültige catalogCategory',
+      manifest: { ...baseValidManifest, catalogCategory: 'unknown-cat' },
+      expectedCode: 'INVALID_MANIFEST',
+      expectedPattern: /catalogCategory/,
+    },
+    {
+      label: 'Legacy-Scope team',
+      manifest: {
+        ...baseValidManifest,
+        catalogCategory: 'dev',
+        navigation: { surface: 'app', scopes: ['team'], section: 'tools' },
+      },
+      expectedCode: 'INVALID_MANIFEST',
+      expectedPattern: /user \| space \| global/,
+    },
+    {
+      label: 'App-Surface ohne navigation.section',
+      manifest: {
+        ...baseValidManifest,
+        catalogCategory: 'dev',
+        navigation: { surface: 'app', scopes: ['space'] },
+      },
+      expectedCode: 'INVALID_MANIFEST',
+      expectedPattern: /navigation\.section/,
+    },
+    {
+      label: 'Legacy-v2-Permission storage:team-rw',
+      manifest: {
+        ...baseValidManifest,
+        catalogCategory: 'dev',
+        permissions: ['db:plugin-schema', 'storage:team-rw'],
+      },
+      expectedCode: 'INVALID_MANIFEST',
+      expectedPattern: /storage:space-rw/,
+    },
+    {
+      label: 'Legacy-v2-Settings-Target club',
+      manifest: {
+        ...baseValidManifest,
+        catalogCategory: 'dev',
+        navigation: {
+          surface: 'app',
+          scopes: ['space'],
+          section: 'tools',
+          settingsPanels: [
+            { id: 'cfg', target: 'club', group: 'Allgemein', label: 'Konfig', routeSegment: 'cfg' },
+          ],
+        },
+      },
+      expectedCode: 'INVALID_MANIFEST',
+      expectedPattern: /account \| space \| system/,
+    },
+    {
+      label: 'Mehr als 3 sidebarGroups',
+      manifest: {
+        ...baseValidManifest,
+        catalogCategory: 'dev',
+        navigation: {
+          surface: 'app',
+          scopes: ['space'],
+          section: 'tools',
+          sidebarGroups: [
+            { id: 'g1', label: 'G1', items: [] },
+            { id: 'g2', label: 'G2', items: [] },
+            { id: 'g3', label: 'G3', items: [] },
+            { id: 'g4', label: 'G4', items: [] },
+          ],
+        },
+      },
+      expectedCode: 'INVALID_MANIFEST',
+      expectedPattern: /Maximal 3 Sidebar-Gruppen/,
+    },
+  ];
+
+  try {
+    for (const tc of invalidCases) {
+      const db = createMockDb();
+      let npmRan = false;
+      const plugin = serverMod.createDevGitToolsBackendPlugin({
+        env: { ALLOW_DEV_PLUGINS: 'true', PLUGIN_INSTALL_DIR: tmpBase },
+        execRunner: async (command, args) => {
+          if (command === 'git' && args[0] === 'clone') {
+            const targetDir = args[args.length - 1];
+            await fs.mkdir(targetDir, { recursive: true });
+            await fs.writeFile(
+              path.join(targetDir, 'plugin.json'),
+              JSON.stringify(tc.manifest),
+              'utf8'
+            );
+            return { stdout: '', stderr: '' };
+          }
+          if (command === 'npm') {
+            npmRan = true;
+          }
+          throw new Error(`Unerwarteter Aufruf nach Manifest-Fehler: ${command}`);
+        },
+      });
+
+      const ctx = createTestContext({ db });
+      const res = await plugin.handleRequest(
+        {
+          method: 'POST',
+          path: '/workspaces/clone',
+          scope: 'system',
+          params: {},
+          query: {},
+          body: {
+            repoUrl: 'https://github.com/moritztw/SidelineOS-strict-check',
+            branch: 'main',
+          },
+        },
+        ctx
+      );
+
+      assert.equal(res.status, 422, `Fall "${tc.label}" muss mit 422 abbrechen`);
+      assert.equal(res.body.code, tc.expectedCode, `Fall "${tc.label}" falscher Code`);
+      assert.match(res.body.fehler, tc.expectedPattern, `Fall "${tc.label}" falsche Meldung`);
+      assert.equal(npmRan, false, `Fall "${tc.label}" darf kein npm starten`);
+    }
+  } finally {
+    await fs.rm(tmpBase, { recursive: true, force: true });
+  }
+});
+

@@ -68,7 +68,7 @@ export function resolveWorkspacesRoot(
 }
 
 /**
- * Validiert eine Plugin-ID strikt nach SDK-v2.0-Regeln.
+ * Validiert eine Plugin-ID strikt nach SDK-v3.0-Regeln.
  */
 export function validatePluginId(rawPluginId: string): string {
   const trimmed = rawPluginId.trim();

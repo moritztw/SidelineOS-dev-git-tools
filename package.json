@@ -1,8 +1,8 @@
 {
   "name": "sidelineos-dev-git-tools",
   "private": true,
-  "version": "1.0.0",
-  "description": "Offizielles Entwicklungs-Systemplugin (Git-Clone, Build & Hot-Reload-Pipeline) für SidelineOS-Core v0.2.0 (SDK v2.0). Nur für lokale Entwicklung und Staging.",
+  "version": "0.3.0",
+  "description": "Offizielles Entwicklungs-Systemplugin (Git-Clone, Build & Hot-Reload-Pipeline) für SidelineOS-Core v0.3.0 (SDK v3.0). Nur für lokale Entwicklung und Staging.",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",

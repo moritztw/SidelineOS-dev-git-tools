@@ -8,7 +8,7 @@ const RELEASE_DIR = path.join(ROOT_DIR, 'build-release');
 
 /**
  * Erzeugt ein deterministisches USTAR-konformes .tar.gz-Archiv ohne externe Abhängigkeiten,
- * exakt kompatibel zu `MinimalArchiveInstaller` in SidelineOS-Core (SDK v2.0).
+ * exakt kompatibel zu `MinimalArchiveInstaller` in SidelineOS-Core (SDK v3.0).
  */
 export function erzeugeDeterministischesTarGzBuffer(dateien) {
   const sortiertePfade = Object.keys(dateien).sort((a, b) => a.localeCompare(b));
